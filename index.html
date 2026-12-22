@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>縦書きPDFメーカー｜小説テキスト→縦書きプレビュー＆印刷</title>
+<style id="page-style"></style>
+<style>
+:root{
+  --pw:105; --ph:148; --margin-top:12; --margin-bottom:12; --margin-lr:12; --gutter:5; --fsmm:3.53; --rt:50%; --lh:1.8; --gap:10; --pzoom:.25;
+  --mincho:'Hiragino Mincho ProN','Yu Mincho','YuMincho','Noto Serif JP','Source Han Serif JP',serif;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Hiragino Sans','Yu Gothic',sans-serif;background:#f3f1ec;color:#222;line-height:1.6}
+header{background:#2b3a4a;color:#fff;padding:14px 20px}
+header h1{margin:0;font-size:1.25rem}
+header p{margin:4px 0 0;font-size:.85rem;opacity:.85}
+.ad{border:1px dashed #aaa;background:#fafafa;color:#888;text-align:center;padding:18px 8px;margin:12px auto;max-width:1100px;font-size:.85rem}
+.sitefoot{max-width:1100px;margin:0 auto;padding:16px 12px 28px;text-align:center;font-size:.85rem;color:#555}
+.sitefoot p{margin:0}
+.sitefoot a{color:#2b6cb0}
+main{max-width:1100px;margin:0 auto;padding:0 12px 24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:16px}
+section{background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px}
+h2{font-size:1rem;margin:0 0 10px}
+textarea{width:100%;height:320px;font:inherit;font-size:.95rem;padding:8px;border:1px solid #bbb;border-radius:6px;resize:vertical}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+label{font-size:.9rem}
+select,input[type=number],button{font:inherit;padding:6px 10px;border:1px solid #999;border-radius:6px;background:#fff}
+input[type=number]{width:5em}
+input[type=range]{flex:1;min-width:140px;height:32px;margin:0;touch-action:pan-y}
+@media (max-width:700px){input[type=range]{min-width:100%;height:40px;order:5}.row label{min-width:5.5em}}
+button.primary{background:#2b6cb0;color:#fff;border-color:#2b6cb0;font-weight:bold;padding:9px 18px;cursor:pointer}
+.hint{font-size:.8rem;color:#555;background:#fff8e1;border:1px solid #f0d78c;border-radius:6px;padding:8px 10px;margin-top:10px}
+.syntax{font-size:.8rem;color:#555;margin:6px 0 0}
+.syntax code{background:#eee;padding:0 3px;border-radius:3px}
+.stage{background:#d9d6cf;padding:12px;border-radius:6px;display:flex;justify-content:center}
+.frame{
+  container-type:inline-size;position:relative;
+  width:min(calc(100%/var(--pzoom)),calc(var(--pw)*1mm*1.6/var(--pzoom)));
+  zoom:var(--pzoom);
+  aspect-ratio:var(--pw)/var(--ph);
+  background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.3);
+}
+#frame{touch-action:pan-y}
+.col p{margin:0;text-indent:1em}
+.col p.nin{text-indent:0}
+.col p.sp{height:auto}
+.col em.bouten{font-style:normal;text-emphasis:filled sesame;-webkit-text-emphasis:filled sesame;text-emphasis-position:over right}
+.col rt{font-size:var(--rt)}
+.modenote{font-size:.8rem;color:#555}
+/* はみ出し対策（全幅共通） */
+section{min-width:0}
+select,.row select{max-width:100%;min-width:0}
+#tpat{flex:0 1 auto;max-width:100%}
+.row .modenote{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.row,.pagenav,.work .fl,.work .whead{max-width:100%;min-width:0}
+input[type=text]{font:inherit;padding:6px 10px;border:1px solid #999;border-radius:6px;background:#fff;flex:1;min-width:10em}
+/* ページ単位プレビュー（一段組・二段組共通）：各ページが枠付きブロック。右から左へページ送り */
+.pages{
+  display:flex;direction:rtl;gap:10px;width:100%;height:100%;
+  overflow:hidden;background:#d9d6cf;
+}
+.page{
+  direction:ltr;position:relative;flex:0 0 100%;height:100%;
+  /* 余白：上＝margin-top、下＝margin-bottom、綴じ側＝margin-lr＋ノド、反対側＝margin-lr（綴じ側はページごとに交互：既定は右、.gutl のページは左） */
+  padding:calc(var(--margin-top)/var(--pw)*100cqw) calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw) calc(var(--margin-bottom)/var(--pw)*100cqw) calc(var(--margin-lr)/var(--pw)*100cqw);
+  /* スクロールコンテナにしない（clipはスクロール不可）。はみ出しは render() の実測再配分で次ページ／次段へ回す。
+     検出しきれず残った場合は .pages.noclip で可視に戻し、内容を黙って消さない */
+  overflow:visible;overflow:clip;
+  font-family:var(--mincho);
+  font-size:calc(var(--fsmm)/var(--pw)*100cqw);
+  line-height:var(--lh);
+  background:#fff;border:1px solid #b9b5ab;box-shadow:0 1px 4px rgba(0,0,0,.25);
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+}
+.page.bp{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.pages.noclip .page{overflow:visible}
+body.two .page.bp{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr)}
+.pno{position:absolute;left:0;right:0;bottom:calc(var(--margin-bottom)/var(--pw)*100cqw*.3);text-align:center;font-size:.55em;line-height:1;color:#888;font-family:system-ui,sans-serif}
+/* ヘッダー（作品の題名）：上余白エリア内に横書きで控えめに表示。左右は本文エリアの幅に揃え、長い題名は省略表示 */
+.hdr{position:absolute;top:calc(var(--margin-top)/var(--pw)*100cqw*.3);left:calc(var(--margin-lr)/var(--pw)*100cqw);right:calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw);text-align:center;font-size:.55em;line-height:1;color:#888;font-family:system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* ノドが左のページ（.gutl）：左＝margin-lr＋ノド、右＝margin-lr。ヘッダーも本文エリア幅に合わせて切り替え（.pno は全幅中央なので不変） */
+.page.gutl{padding-left:calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw);padding-right:calc(var(--margin-lr)/var(--pw)*100cqw)}
+.page.gutl .hdr{left:calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw);right:calc(var(--margin-lr)/var(--pw)*100cqw)}
+/* ページ番号の位置（外側＝小口側）：左右は本文エリア幅に揃え、綴じ側（.gutl／.gutr）に応じて寄せる側を切替。位置＝中央は従来どおり全幅中央 */
+.pno.pn-o{left:calc(var(--margin-lr)/var(--pw)*100cqw);right:calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw)}
+.page.gutl .pno.pn-o{left:calc((var(--margin-lr) + var(--gutter))/var(--pw)*100cqw);right:calc(var(--margin-lr)/var(--pw)*100cqw)}
+.page.gutr .pno.pn-o{text-align:left}
+.page.gutl .pno.pn-o{text-align:right}
+/* 目次の開始ページ番号は縦中横 */
+.col .tcy{text-combine-upright:all;-webkit-text-combine:horizontal}
+/* タイトルページ */
+.page.tpage{display:flex;flex-direction:column;align-items:center}
+.tpage .tt,.tpage .ta{writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;margin:0;max-height:100%}
+.tpage .tw{display:contents}
+.tpage .tt{font-weight:bold;line-height:1.4}
+.tpage .ta{letter-spacing:.2em}
+.tp1 .tw{display:flex;flex:1 1 auto;min-height:0;align-items:center;justify-content:center}
+.tp1 .tt{font-size:2.4em}
+.tp1 .ta{margin-top:auto;padding-top:1em;font-size:.8em}
+.tp2{justify-content:flex-start}
+.tp2 .tt{font-size:2em;margin-top:2em}
+.tp2 .ta{font-size:.9em;margin-top:1.5em}
+.page.tp3{flex-direction:row-reverse;justify-content:flex-start;align-items:flex-start;gap:1.5em}
+.tp3 .tt{font-size:1.15em}
+.tp3 .ta{font-size:.8em;padding-top:2em}
+/* 本文冒頭型：1列目＝大きめタイトル（字は1.5倍・列幅は通常の1列分に揃える）、2列目＝下寄せ作者名、3列目＝空列 */
+.col p.hd-t{font-size:1.5em;line-height:1.2;font-weight:bold;text-indent:0;text-align:start}
+.col p.hd-a{text-indent:0;text-align:end}
+.work{border:1px solid #cfcab9;border-radius:6px;padding:8px 10px;margin:0 0 10px;background:#fcfbf7}
+.work .whead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.work .fl{display:flex;align-items:center;gap:8px;margin:6px 0}
+.work .fl input[type=text]{flex:1}
+.work textarea{height:200px}
+.wdel{cursor:pointer}
+.wdel[disabled]{opacity:.4;cursor:not-allowed}
+.docxnote{font-size:.75rem;color:#555;margin:2px 0 0;line-height:1.5}
+.docxnote p{margin:2px 0}
+.docxnote ul{margin:2px 0;padding-left:1.4em}
+.page .col{
+  min-width:0;min-height:0;width:100%;height:100%;overflow:visible;
+  writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;
+  text-align:justify;line-break:strict;word-break:normal;overflow-wrap:break-word;
+}
+.page .sep{height:calc(var(--gap)/var(--pw)*100cqw);position:relative}
+.page .sep::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid #c8c4bb}
+.pages .page.pg-off{display:none}
+/* ページ調整用の空白ページ：本文・ページ番号・ヘッダーなし（枠のみ） */
+.page.blank{display:block}
+/* 奥付ページ：一段・罫線の枠付き・小さめの縦書き。ページ番号・ヘッダーなし */
+.page.colo{display:flex;justify-content:center;align-items:stretch}
+.colo .cbox{height:100%;max-width:100%;border:1px solid #333;padding:.9em .8em;writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;font-size:.8em;line-height:1.9;overflow:visible;line-break:strict;overflow-wrap:anywhere}
+.colo .cbox p{margin:0 0 0 .6em}
+.colo .cbox .ck{letter-spacing:.15em;margin-bottom:.4em;display:inline-block}
+.coloform{border:1px solid #cfcab9;border-radius:6px;padding:8px 10px;margin:0 0 10px;background:#fcfbf7}
+.coloform .fl{display:flex;align-items:center;gap:8px;margin:6px 0}
+.coloform .fl input[type=text],.coloform .fl input[type=date],.coloform .fl textarea{flex:1;min-width:0;font:inherit;padding:5px 8px;border:1px solid #bbb;border-radius:6px}
+.coloform textarea{height:auto}
+.coexrow{display:flex;gap:6px;align-items:center;margin:6px 0}
+.coexrow input{flex:1;min-width:0;font:inherit;padding:5px 8px;border:1px solid #bbb;border-radius:6px}
+.coexrow .ce-k{flex:0 1 32%}
+.pageinfo{font-size:.8rem;color:#555;margin-top:6px;text-align:center}
+/* プレビュー左右端のページ送りゾーン（左端＝次へ、右端＝前へ）。下端はスクロールバーを避ける */
+.pagenav{display:flex;align-items:center;gap:10px;margin-top:6px}
+.pagenav input[type=range]{direction:rtl;flex:1;min-width:0;height:24px;order:0}
+.pagenav input[type=number]{width:4em;padding:2px 6px;font-size:.8rem}
+.pgnum{font-size:.8rem;color:#555;white-space:nowrap}
+.pagehint{font-size:.75rem;color:#777;margin-top:2px;text-align:center}
+.navzone{position:absolute;top:0;bottom:0;width:calc(48px/var(--pzoom));z-index:5;border:0;padding:0;margin:0;background:transparent;
+  user-select:none;-webkit-user-select:none;cursor:default;display:flex;align-items:center;justify-content:center;
+  font-size:calc(1.6rem/var(--pzoom));line-height:1;color:transparent}
+.navzone.nz-next{left:0}
+.navzone.nz-prev{right:0}
+.navzone[disabled]{pointer-events:none}
+@media (hover:hover) and (pointer:fine){
+  .navzone:not([disabled]){cursor:pointer}
+  .navzone:not([disabled]):hover{color:rgba(0,0,0,.4)}
+  .navzone.nz-next:not([disabled]):hover{background:linear-gradient(to right,rgba(0,0,0,.07),rgba(0,0,0,0))}
+  .navzone.nz-prev:not([disabled]):hover{background:linear-gradient(to left,rgba(0,0,0,.07),rgba(0,0,0,0))}
+}
+@media (max-width:800px){
+  main{grid-template-columns:minmax(0,1fr)}
+  #tpat{flex:1 1 100%;width:100%}
+  .work .fl input[type=text]{min-width:0}
+  textarea{height:220px}
+  header h1{font-size:1.05rem}
+}
+/* 広告モーダル（インタースティシャル型・ダミー）。閉じる手段は×と下部の続行ボタンのみ */
+.admodal{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:12px}
+.admodal.open{display:flex}
+body.admodal-open{overflow:hidden}
+.admodal-box{background:#fff;border-radius:8px;width:100%;max-width:420px;max-height:100%;display:flex;flex-direction:column;box-shadow:0 8px 30px rgba(0,0,0,.4);overflow:hidden}
+.admodal-head{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 14px;border-bottom:1px solid #e3e3e3;flex:none}
+.admodal-label{font-size:.8rem;color:#666;font-weight:bold;letter-spacing:.1em}
+.admodal-x{border:0;background:none;font-size:1.6rem;line-height:1;width:40px;height:40px;cursor:pointer;color:#444;border-radius:50%}
+.admodal-x:hover{background:#eee}
+.admodal-body{padding:14px;overflow:auto;flex:1 1 auto;min-height:0}
+.admodal-slot{border:1px dashed #aaa;background:#fafafa;color:#888;text-align:center;display:flex;align-items:center;justify-content:center;width:100%;max-width:300px;aspect-ratio:300/250;margin:0 auto;font-size:.85rem}
+.admodal-foot{flex:none;padding:10px 14px;border-top:1px solid #e3e3e3;background:#fff;text-align:center}
+.admodal-foot button{width:100%;max-width:300px;padding:10px 12px;font-size:1rem}
+@media print{
+  body{background:#fff}
+  header,.ad,.admodal,.edit,.no-print,.pageinfo,.navzone,.pagenav,.pagehint,.sitefoot{display:none!important}
+  body:not(.pgon) .pno{display:none!important}
+  main{display:block;max-width:none;padding:0;margin:0}
+  section.view{border:0;padding:0;background:none}
+  .stage{background:none;padding:0;display:block}
+  .frame{container-type:normal;width:auto;aspect-ratio:auto;box-shadow:none;zoom:1}
+  /* 1ページ＝1ブロック（一段組は1段、二段組は上段＋下段）、ページごとに改ページ（@page余白内に収める） */
+  .pages{display:block;direction:ltr;width:auto;height:auto;overflow:visible;background:none;gap:0}
+  .page{
+    flex:none;width:auto;
+    /* @page の上下余白は実効余白の30%だけにし、残り70%は .page の上下paddingとして持つ。
+       ヘッダー・フッターを .page の外（負方向）へ出すと、Chromeの印刷では前／次ページへ
+       送られてしまう（ページ番号が1ページずれる・末尾に白紙が付く）ため、必ず箱の中に収める。
+       本文エリアの高さは 判型高−上余白−下余白 のまま変わらない */
+    height:calc((var(--ph) - var(--margin-top)*.3 - var(--margin-bottom)*.3)*1mm - .3mm);
+    padding:calc(var(--margin-top)*.7*1mm) calc(var(--gutter)*1mm) calc(var(--margin-bottom)*.7*1mm) 0;
+    border:0;box-shadow:none;
+    /* 二段組gridの端数のはみ出しが末尾に白紙1枚を作るため印刷ではclipする（本文は欠けないことを実測済み）。
+       プレビュー側で収まらないと判定された場合（.noclip）は可視に戻し、内容を黙って消さない */
+    overflow:hidden;
+    font-size:calc(var(--fsmm)*1mm);
+    break-after:page;page-break-after:always;
+  }
+  .pages.noclip .page{overflow:visible}
+  /* 画面用の表示切替（.pg-off）を印刷では無効化し、全ページを表示タイプに合わせて出力 */
+  .pages .page.pg-off{display:block!important}
+  .pages .page.bp.pg-off{display:grid!important}
+  .pages .page.tpage.pg-off,.pages .page.colo.pg-off{display:flex!important}
+  .page:last-child{break-after:auto;page-break-after:auto}
+  .page .sep{height:calc(var(--gap)*1mm)}
+  /* フッター・ヘッダー：プレビューと同じく余白の30%の位置（.page の上下端＝紙端から余白30%）。
+     左右は本文エリア幅（ノド除く）に揃える */
+  .pno{left:0;right:calc(var(--gutter)*1mm);bottom:0}
+  .hdr{left:0;right:calc(var(--gutter)*1mm);top:0}
+  /* ノドが左のページ（.gutl）：本文エリアの左にノドを足し、ページ番号・ヘッダーもそれに揃える（上下paddingは維持） */
+  .page.gutl{padding-left:calc(var(--gutter)*1mm);padding-right:0}
+  .page.gutl .pno,.page.gutl .hdr{left:calc(var(--gutter)*1mm);right:0}
+  /* 位置＝外側：画面用の本文幅指定を印刷用（ノド分のみ）に戻す。text-align は画面用ルールをそのまま使う */
+  .pno.pn-o{left:0;right:calc(var(--gutter)*1mm)}
+  .page.gutl .pno.pn-o{left:calc(var(--gutter)*1mm);right:0}
+}
+@supports not (zoom:1){
+  .frame{width:min(100%,calc(var(--pw)*1mm*1.6))}
+  .navzone{width:48px;font-size:1.6rem}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>縦書きPDFメーカー</h1>
+  <p>小説テキストを縦書きでプレビューし、印刷→PDF保存できます（すべてブラウザ内で処理され、送信されません）</p>
+</header>
+
+<div class="ad">広告</div>
+
+<main>
+  <section class="edit">
+    <h2>① 作品入力</h2>
+    <div id="works"></div>
+    <div class="row">
+      <button type="button" id="addWork">＋作品を追加</button>
+    </div>
+    <p class="syntax">対応記法：ルビ <code>｜漢字《かんじ》</code>／<code>漢字《かんじ》</code>、傍点 <code>《《強調》》</code>。空行は段落間のあき、改行は新しい段落になります。</p>
+
+    <h2 style="margin-top:16px">② 設定</h2>
+    <div class="row">
+      <label for="size">判型：</label>
+      <select id="size">
+        <option value="105,148">文庫（A6：105×148mm）</option>
+        <option value="148,210">A5（148×210mm）</option>
+        <option value="128,182">B6（128×182mm）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>組方式：</label>
+      <label><input type="radio" name="mode" value="1" checked> 一段組</label>
+      <label><input type="radio" name="mode" value="2"> 二段組（簡易）</label>
+      <span class="modenote" id="modeNote" hidden></span>
+    </div>
+    <div class="row">
+      <label for="tpat">タイトルレイアウト（各作品の冒頭）：</label>
+      <select id="tpat">
+        <option value="1">パターン1：タイトル中央・作者名は下部</option>
+        <option value="2">パターン2：タイトル上部・作者名が続く（扉風）</option>
+        <option value="3">パターン3：右寄せで縦に並べる（控えめ）</option>
+        <option value="4">パターン4：本文冒頭型（1列目タイトル／2列目下寄せ作者／3列目空／4列目から本文）</option>
+      </select>
+    </div>
+    <div class="row">
+      <label for="pgnum">フッターのページ番号：</label>
+      <select id="pgnum">
+        <option value="off">無し</option>
+        <option value="on" selected>有り</option>
+      </select>
+      <label for="pgpos">位置：</label>
+      <select id="pgpos">
+        <option value="c" selected>下・中央</option>
+        <option value="o">下・外側（小口側）</option>
+      </select>
+      <span class="modenote">全ページ（タイトル・目次ページ含む）の下余白内にページ番号を表示します。「外側」は小口側（ノドの左右交互に連動）</span>
+    </div>
+    <div class="row">
+      <label for="hdr">ヘッダー（作品の題名）：</label>
+      <select id="hdr">
+        <option value="off" selected>無し</option>
+        <option value="all">全ページ</option>
+        <option value="left">左ページのみ</option>
+      </select>
+      <span class="modenote">上余白内に表示。タイトルページ・目次ページ・本文冒頭型の最初のページには出しません</span>
+    </div>
+    <div class="row">
+      <label for="toc">目次：</label>
+      <select id="toc">
+        <option value="off" selected>無し</option>
+        <option value="on">有り</option>
+      </select>
+      <span class="modenote">最初の作品がタイトルページで始まる場合はその直後、それ以外は本の先頭に挿入します</span>
+    </div>
+    <div class="row">
+      <label for="blkToc">目次の前に空白ページ：</label>
+      <select id="blkToc"><option value="0" selected>0枚</option><option value="1">1枚</option><option value="2">2枚</option><option value="3">3枚</option><option value="4">4枚</option></select>
+      <span class="modenote">ページ調整用。1枚ごとに1ページ数え、ページ番号・ヘッダーは出しません。「目次の前」は目次が有りのときのみ有効です。作品の前の空白ページは各作品のフォームで指定します（2作品目以降）</span>
+    </div>
+    <div class="row">
+      <label for="colo">奥付：</label>
+      <select id="colo">
+        <option value="off" selected>無し</option>
+        <option value="on">有り</option>
+      </select>
+      <span class="modenote">本の最後に1ページ追加します（一段・ページ番号／ヘッダーなし、目次には載せません）。全項目が空なら出しません</span>
+    </div>
+    <div class="coloform" id="coloForm" hidden>
+      <label class="fl">書名：<input type="text" id="coTitle" maxlength="100" placeholder="（初期値：1作品目のタイトル）"></label>
+      <label class="fl">著者名：<input type="text" id="coAuthor" maxlength="100" placeholder="（初期値：1作品目の作者名）"></label>
+      <label class="fl">発行日：<input type="date" id="coDate"></label>
+      <label class="fl">発行者・サークル名：<input type="text" id="coPub" maxlength="100"></label>
+      <label class="fl">連絡先：<input type="text" id="coContact" maxlength="200" placeholder="URL・メール・SNSなど"></label>
+      <label class="fl">印刷所：<input type="text" id="coPrinter" maxlength="100"></label>
+      <label class="fl">自由記入欄：<textarea id="coNote" rows="3" placeholder="例：本書は縦書きPDFメーカーで作成しました"></textarea></label>
+      <div id="coExtra"></div>
+      <div class="row"><button type="button" id="coAdd">＋項目を追加</button></div>
+      <p class="modenote">書名・著者名は、ここを編集するまでは1作品目のタイトル・作者名に追随します。ここで一度でも編集すると、以後はこちらの値を優先します</p>
+    </div>
+    <div class="row">
+      <label for="fsr">文字サイズ：</label>
+      <input type="range" id="fsr" min="2.5" max="16" step="0.25" value="9">
+      <input type="number" id="fsn" min="2.5" max="16" step="0.25" value="9"> pt
+    </div>
+    <div class="row">
+      <label for="rtr">ルビの文字サイズ：</label>
+      <input type="range" id="rtr" min="30" max="80" step="1" value="50">
+      <input type="number" id="rtn" min="30" max="80" step="1" value="50"> %
+    </div>
+    <div class="row">
+      <label for="gutn">ノド（綴じ代）：</label>
+      <input type="range" id="gutr" min="0" max="20" step="1" value="5">
+      <input type="number" id="gutn" min="0" max="20" step="1" value="5"> mm
+      <label for="gutside" style="margin-left:.8em">開始側：</label>
+      <select id="gutside"><option value="r" selected>右ページ開始</option><option value="l">左ページ開始</option></select>
+      <span class="modenote">ノドはページごとに左右交互に付きます。綴じ側の余白＝左右余白＋ノド</span>
+    </div>
+    <div class="row">
+      <label for="mtopn">上余白：</label>
+      <input type="range" id="mtopr" min="0" max="30" step="1" value="12">
+      <input type="number" id="mtopn" min="0" max="30" step="1" value="12"> mm
+    </div>
+    <div class="row">
+      <label for="mbotn">下余白：</label>
+      <input type="range" id="mbotr" min="0" max="30" step="1" value="12">
+      <input type="number" id="mbotn" min="0" max="30" step="1" value="12"> mm
+    </div>
+    <div class="row">
+      <label for="mlrn">左右余白：</label>
+      <input type="range" id="mlrr" min="0" max="30" step="1" value="12">
+      <input type="number" id="mlrn" min="0" max="30" step="1" value="12"> mm
+      <span class="modenote">本文エリアが小さくなりすぎる場合は、余白の実効値を自動で制限します</span>
+    </div>
+    <div class="row">
+      <label for="gapn">段間：</label>
+      <input type="range" id="gapr" min="0" max="30" step="1" value="10">
+      <input type="number" id="gapn" min="0" max="30" step="1" value="10"> mm
+      <span class="modenote">二段組の上下段の間の余白です（一段組では効きません）</span>
+    </div>
+    <div class="row">
+      <button class="primary" id="print" type="button">印刷／PDF保存</button>
+      <button id="docx" type="button">.docxでダウンロード</button>
+    </div>
+    <div class="docxnote">
+      <p>Word出力で反映されない・変わるもの：</p>
+      <ul>
+        <li>フリガナ（ルビ）：Wordのルビ機能にはならず、「漢字（かんじ）」のように括弧書きに変換されます</li>
+        <li>二段組：一段の文書として出力されます</li>
+        <li>タイトルレイアウト：どのパターンを選んでも、タイトル・作者名・空行→本文の簡易形になります</li>
+        <li>ヘッダーの題名／フッターのページ番号／目次：出力されません</li>
+        <li>ページ調整用の空白ページ（開始ページの自動調整分を含む）：挿入されません（作品の開始は常に新しいページになります）</li>
+        <li>奥付：罫線の枠・レイアウトは再現されず、最後に改ページして「項目名　値」のテキスト並びの簡易形で出力されます（奥付が「無し」または全項目が空なら出力されません）</li>
+        <li>ページ配分（改ページ位置）：Word側の組版で決まります</li>
+        <li>ノド：開始側のみ反映（左右交互は未対応。1ページ目のノド側にだけ付き、以降はWord側で設定してください）</li>
+      </ul>
+    </div>
+    <div class="hint">「印刷」ボタンを押すと印刷ダイアログが開きます。送信先（プリンター）で<strong>「PDFに保存」</strong>を選び、<strong>余白は「なし／デフォルト」、倍率は100%、ヘッダーとフッターはオフ</strong>にして保存してください。用紙サイズは選択中の判型に自動設定されます。</div>
+  </section>
+
+  <section class="view">
+    <h2 class="no-print">縦書きプレビュー <span id="sizeLabel" style="font-weight:normal;font-size:.85rem"></span></h2>
+    <div class="stage">
+      <div class="frame" id="frame"><div class="pages" id="pages"></div><button type="button" class="navzone nz-next no-print" id="nzNext" aria-label="次のページ" title="次のページ" disabled>◀</button><button type="button" class="navzone nz-prev no-print" id="nzPrev" aria-label="前のページ" title="前のページ" disabled>▶</button></div>
+    </div>
+    <div class="pagenav no-print" id="pagenav"><input type="range" id="pgSlider" min="1" max="1" value="1" step="1" aria-label="ページ移動" disabled><span class="pgnum"><input type="number" id="pgNum" min="1" max="1" value="1" aria-label="ページ番号" disabled> <span id="pgTotal">/ 1</span></span></div>
+    <div class="pagehint no-print">スワイプまたはページ端クリックでページ移動</div>
+    <div class="pageinfo" id="pageinfo">ページ単位で表示しています。ページ送りはスワイプ・端クリック・下のスライダーでできます。</div>
+  </section>
+</main>
+
+<div class="ad">広告</div>
+
+<footer class="sitefoot">
+  <p>原稿の推敲には、下読みAIもどうぞ。<a href="https://ainovelchecker.com" target="_blank" rel="noopener">AI小説・詩・短歌・俳句・川柳の下読みはこちら（ainovelchecker.com）</a></p>
+</footer>
+
+<div class="admodal no-print" id="adModal" role="dialog" aria-modal="true" aria-label="広告" aria-hidden="true">
+  <div class="admodal-box">
+    <div class="admodal-head">
+      <span class="admodal-label">広告</span>
+      <button type="button" class="admodal-x" id="adModalX" aria-label="閉じる">×</button>
+    </div>
+    <div class="admodal-body">
+      <div class="admodal-slot">広告（300×250 ダミー）</div>
+    </div>
+    <div class="admodal-foot">
+      <button type="button" class="primary" id="adModalGo">閉じて進む</button>
+    </div>
+  </div>
+</div>
+<!-- .docx生成用（任意）。読み込めない場合も他機能は動作し、docxボタンのみ案内を出す -->
+<script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
+<script>
+(function(){
+  var SAMPLE = [
+    "夜明けの駅",
+    "",
+    "　｜白雪《しらゆき》が舞う朝、彼女は小さな駅のホームに立っていた。",
+    "　線路の向こうには、まだ眠っているような山並みが続いている。",
+    "",
+    "「本当に行くの？」",
+    "「うん。もう決めたから」",
+    "",
+    "　彼女は笑った。けれどその笑顔は、どこか《《寂しそう》》に見えた。",
+    "　電車の音が遠くから近づいてくる。冷たい風が頬を撫で、吐く息が白くほどけた。",
+    "",
+    "　漢字《かんじ》のルビは省略形でも変換されます。｜東京《とうきょう》のように、パイプで範囲を指定することもできます。",
+    "　<b>タグ</b>や&などの記号は、安全にエスケープされて表示されます。"
+  ].join("\n");
+
+  var $ = function(id){return document.getElementById(id)};
+  var worksEl=$("works"), tpat=$("tpat"), pagesEl=$("pages"), sizeSel=$("size"), fsr=$("fsr"), fsn=$("fsn"), rtr=$("rtr"), rtn=$("rtn");
+  var MARGIN_TOP=12, MARGIN_BOT=12, MARGIN_LR=12, GAP=10, LH=1.8, GUTTER=5, GUTSTART="r"; // CSSの --margin-top / --margin-bottom / --margin-lr / --gap / --lh / --gutter と同値（mm・倍率）。MARGIN_TOP・MARGIN_BOT・MARGIN_LR・GUTTER・GAPは設定UIで変更
+  var pgnumSel=$("pgnum"), pgposSel=$("pgpos"), hdr=$("hdr"), tocSel=$("toc"), blkTocSel=$("blkToc");
+  var curFsMm=9*0.3528;
+
+  function esc(s){
+    return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+            .replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+  }
+
+  // エスケープ済みの1行を、カクヨム記法からHTMLへ
+  function inline(line){
+    var s = esc(line);
+    s = s.replace(/《《([^《》\n]+?)》》/g, '<em class="bouten">$1</em>');
+    s = s.replace(/[｜|]([^｜|《》\n]+?)《([^《》\n]+?)》/g, '<ruby>$1<rt>$2</rt></ruby>');
+    s = s.replace(/([一-鿿㐀-䶿々〆ヶ]+)《([^《》\n]+?)》/g, '<ruby>$1<rt>$2</rt></ruby>');
+    return s;
+  }
+
+  // 段落オブジェクト列：{sp:空行, nin:字下げなし, inner:変換済みHTML}（変換規則は従来どおり）
+  function paras(text){
+    var lines = text.replace(/\r\n?/g,"\n").split("\n");
+    var out=[], prevBlank=true;
+    lines.forEach(function(l){
+      if(l.trim()===""){
+        if(!prevBlank) out.push({sp:true,nin:false,inner:"<br>"});
+        prevBlank=true; return;
+      }
+      prevBlank=false;
+      var nin = /^[「『（(〈《【〔]/.test(l.replace(/^[\s　]+/,"")) && !/^[\s　]/.test(l);
+      out.push({sp:false,nin:nin,inner:inline(l)});
+    });
+    return out;
+  }
+  function itemHtml(it){
+    if(it.raw) return it.raw;
+    return it.sp ? '<p class="sp"><br></p>' : '<p'+(it.nin?' class="nin"':'')+'>'+it.inner+'</p>';
+  }
+
+  // ---- ページ配分（一段組・二段組共通。プレビューと印刷は同じDOMを使う） ----
+  function isTwo(){ return document.body.classList.contains("two"); }
+  function plainLen(inner){ // タグ・ルビ読みを除いたプレーンテキスト文字数
+    return inner.replace(/<rt>[\s\S]*?<\/rt>/g,"").replace(/<[^>]+>/g,"")
+                .replace(/&(?:amp|lt|gt|quot|#39);/g,"x").length;
+  }
+  // 1段の容量見積もり（縦書きなので 1行の文字数＝段の高さ÷字サイズ、行数＝段の幅÷行送り）
+  // 一段組は1ページ＝1段（高さ＝ページ内寸）、二段組は1ページ＝2段
+  // 実寸ベース：1列の字数＝floor(段の高さ÷字サイズ)、列数＝floor(段の幅÷(字サイズ×行間))。
+  // 安全マージン：1列の字数を1字、列数を1列（＋実測ではみ出した場合の追加分 pen）少なく見積もる
+  //   （プレビューの枠線1px・禁則による行送り・ルビ/傍点による行幅の増加などで実レイアウトが見積りを超えても、末尾の行が消えないように）
+  // 実効余白：本文エリア（colW・colH）が最低 MIN_BODY mm を下回らないよう余白をクランプ（二段組は各段が対象）
+  var MIN_BODY=20;
+  function effMargins(w,h){
+    // ノドは左右どちらに付いても総量は同じ（ページごとに交互）なので、式は左右対称のまま
+    var lrMax=Math.max(0,(w-GUTTER-MIN_BODY)/2);
+    // 上下は「上＋下の合計」に上限を設け、超える場合は現在の比率を保ったまま比例的に縮める（合計0なら両方0）
+    var sumMax=Math.max(0,isTwo()?h-GAP-MIN_BODY*2:h-MIN_BODY);
+    var top=MARGIN_TOP, bot=MARGIN_BOT, sum=top+bot;
+    if(sum>sumMax){ if(sum>0){ top=top*sumMax/sum; bot=bot*sumMax/sum; } else { top=0; bot=0; } }
+    return {top:top, bot:bot, lr:Math.min(MARGIN_LR,lrMax)};
+  }
+  // 実効余白をCSS変数（プレビュー・印刷）と @page に反映
+  function syncMargins(){
+    var p=sizeSel.value.split(","), w=+p[0], h=+p[1], e=effMargins(w,h);
+    var root=document.documentElement.style;
+    root.setProperty("--margin-top", e.top); root.setProperty("--margin-bottom", e.bot); root.setProperty("--margin-lr", e.lr);
+    // 印刷時、上下は実効余白の30%だけを @page 余白にし、残り70%は .page のpaddingで持つ（ヘッダー・フッターを箱の外に出さないため）
+    $("page-style").textContent = "@page{size:"+w+"mm "+h+"mm;margin:"+(e.top*.3)+"mm "+e.lr+"mm "+(e.bot*.3)+"mm "+e.lr+"mm;}";
+    return e;
+  }
+  // ページ番号(i+1)が奇数＝開始側のページ。右ページ開始：奇数ページは見開き右側＝綴じ側は左（gutl）、左ページ開始はその逆
+  function gutLeft(i){ return ((i+1)%2===1)===(GUTSTART==="r"); }
+  // 見開きの左側に来るページ：右ページ開始＝偶数ページ、左ページ開始＝奇数ページ
+  function isLeftPage(i){ return ((i+1)%2===0)===(GUTSTART==="r"); }
+  function metrics(pen){
+    var p=sizeSel.value.split(","), w=+p[0], h=+p[1];
+    // 容量の根拠（プレビュー／印刷の実レイアウトと一致させる）：
+    //  ページ内寸の幅 colW = 判型幅 − 左右余白(MARGIN_LR×2、実効値) − ノド(GUTTER。ページごとに左右交互に付くが、1ページあたりの総量は同じ)。段は縦に積むので一段組・二段組で共通。
+    //  ページ内寸の高さ = 判型高 − 上余白(MARGIN_TOP) − 下余白(MARGIN_BOT)（いずれも実効値）。一段組はこれがそのまま1段の高さ。
+    //  二段組は上段・下段の間に .sep（高さGAP）が入るので、1段の高さ colH = (内寸高 − GAP) ÷ 2。
+    //  CSS側は .page のpadding（上下＝margin、綴じ側＝margin+gutter、反対側＝margin。綴じ側はページごとに左右交互）の内側に grid 3行（1fr / sep=GAP / 1fr）を置くので同値。
+    //  各段（.col）は幅・高さとも内寸100%で、外周余白の内側に収まる。
+    var e=effMargins(w,h);
+    var colW=Math.max(MIN_BODY,w-e.lr*2-GUTTER), colH=isTwo()?Math.max(MIN_BODY,(h-e.top-e.bot-GAP)/2):Math.max(MIN_BODY,h-e.top-e.bot);
+    var rawCpl=Math.max(1,Math.floor(colH/curFsMm+1e-6));
+    var rawLines=Math.max(1,Math.floor(colW/(curFsMm*LH)+1e-6));
+    var cpl=Math.max(1,rawCpl-1);
+    var lines=Math.max(1,rawLines-1-(pen||0));
+    return {cpl:cpl, lines:lines, cap:cpl*lines, rawCpl:rawCpl, rawLines:rawLines};
+  }
+  // 段落の占有量（文字数。折り返しの端数は1行分に切り上げ）
+  function cost(it,m){
+    if(it.cost) return it.cost; // 本文冒頭型の見出し要素（列数×1列の文字数）
+    if(it.sp) return m.cpl;
+    return Math.ceil((plainLen(it.inner)+(it.nin?0:1))/m.cpl)*m.cpl;
+  }
+  // 1段に収まらない長い段落だけ、文の切れ目（。！？）でタグを壊さず分割
+  function splitItem(it,budget){
+    var toks=it.inner.match(/<[^>]+>|&(?:amp|lt|gt|quot|#39);|[\s\S]/g)||[];
+    var chunks=[], cur=[], n=0, brk=0, brkN=0, depth=0, inRt=false;
+    function flush(k){ chunks.push(cur.slice(0,k).join("")); cur=cur.slice(k); n-=brkN; brk=0; brkN=0; }
+    for(var i=0;i<toks.length;i++){
+      var t=toks[i]; cur.push(t);
+      if(t.charAt(0)==="<"){
+        if(/^<(ruby|em)[ >]/.test(t)) depth++;
+        else if(/^<\/(ruby|em)>/.test(t)) depth--;
+        else if(t==="<rt>") inRt=true;
+        else if(t==="</rt>") inRt=false;
+      }else if(!inRt){
+        n++;
+        if(depth===0 && /^[。！？!?]$/.test(t) && !/^[」』）)】〕〉]$/.test(toks[i+1]||"")){ brk=cur.length; brkN=n; }
+        if(n>=budget && depth===0){
+          if(brk>0) flush(brk); else { brkN=n; flush(cur.length); }
+        }
+      }
+    }
+    if(cur.length) chunks.push(cur.join(""));
+    return chunks.map(function(c,k){ return {sp:false,nin:k>0||it.nin,inner:c}; });
+  }
+  function distribute(items,m){
+    var cols=[[]], used=0;
+    function put(it){
+      var c=cost(it,m);
+      if(used+c>m.cap && used>0){ cols.push([]); used=0; }
+      if(used===0 && it.sp) return; // 段頭の空行は捨てる
+      cols[cols.length-1].push(itemHtml(it)); used+=c;
+    }
+    items.forEach(function(it){
+      if(!it.raw && cost(it,m)>m.cap) splitItem(it,Math.max(m.cpl,m.cap-m.cpl)).forEach(put);
+      else put(it);
+    });
+    return cols;
+  }
+  // タイトルページ（タイトル・作者名とも空なら出さない。入力分のみ表示、HTMLエスケープ済み）
+  function titlePage(t,a,pat){
+    if(!t && !a) return null;
+    return {cls:"tpage tp"+pat,
+      inner:(t?'<div class="tw"><h1 class="tt">'+esc(t)+'</h1></div>':'')+(a?'<div class="ta">'+esc(a)+'</div>':'')};
+  }
+  // 本文冒頭型の見出し要素：1列目タイトル（字1.5倍・列幅は通常1列分）、2列目下寄せ作者、3列目空列。
+  // タイトルが1列に入りきらない場合は複数列に折り返し、その列数分を配分に含める。あるものだけ出す。
+  function headItems(t,a,m){
+    var out=[];
+    if(t){
+      var per=Math.max(1,Math.floor(m.cpl/1.5+1e-6)), slots=Math.ceil(Array.from(t).length/per);
+      out.push({sp:false,nin:true,inner:"",raw:'<p class="hd-t">'+esc(t)+'</p>',cost:slots*m.cpl});
+    }
+    if(a){
+      out.push({sp:false,nin:true,inner:"",raw:'<p class="hd-a">'+esc(a)+'</p>',cost:Math.ceil(Array.from(a).length/m.cpl)*m.cpl});
+    }
+    out.push({sp:true,nin:false,inner:"<br>"});
+    return out;
+  }
+  function patVal(){ return ["1","2","3","4"].indexOf(tpat.value)<0?"1":tpat.value; }
+
+  // ---- 作品フォーム ----
+  function readWorks(){
+    return Array.prototype.map.call(worksEl.querySelectorAll(".work"), function(el){
+      return {t:el.querySelector(".w-ttl").value, a:el.querySelector(".w-aut").value, text:el.querySelector(".w-src").value, blk:blkCount(el.querySelector(".w-blk")), par:parVal(el.querySelector(".w-par"))};
+    });
+  }
+  function parVal(sel){ return sel.value==="even"||sel.value==="odd"?sel.value:"none"; }
+  function refreshWorks(){
+    var ws=worksEl.querySelectorAll(".work");
+    Array.prototype.forEach.call(ws, function(el,i){
+      el.querySelector(".wno").textContent="作品 "+(i+1);
+      el.querySelector(".wdel").disabled = ws.length<=1;
+      var br=el.querySelector(".w-blkrow"), bs=el.querySelector(".w-blk");
+      br.style.display = i===0 ? "none" : ""; // 1作品目の前には空白ページを入れられない（設定を出さない）
+      var pr=el.querySelector(".w-parrow"), ps=el.querySelector(".w-par");
+      pr.style.display = i===0 ? "none" : ""; // 1作品目は物理1ページ目から始まる前提（冒頭の調整は目次前空白で代替）
+      if(i===0){ bs.value="0"; ps.value="none"; } // 先頭になった作品の古い設定が残らないようにする
+      bs.disabled = ps.value!=="none"; // 自動調整中は枚数指定を無効化（読み取り側 readWorks/bookPages でも無視）
+    });
+  }
+  function addWork(t,a,text){
+    var d=document.createElement("div"); d.className="work";
+    d.innerHTML='<div class="whead"><strong class="wno"></strong><button type="button" class="wdel">この作品を削除</button></div>'
+      +'<label class="fl">タイトル：<input type="text" class="w-ttl" maxlength="100" placeholder="（空欄ならタイトルなし）"></label>'
+      +'<label class="fl">作者名：<input type="text" class="w-aut" maxlength="100" placeholder="（空欄可）"></label>'
+      +'<div class="row w-blkrow"><label>この作品の前に空白ページ：<select class="w-blk"><option value="0" selected>0枚</option><option value="1">1枚</option><option value="2">2枚</option><option value="3">3枚</option><option value="4">4枚</option></select></label><span class="modenote">タイトルページがある場合はその前に入ります</span></div>'
+      +'<div class="row w-parrow"><label>開始ページ：<select class="w-par"><option value="none" selected>指定なし</option><option value="even">偶数ページから</option><option value="odd">奇数ページから</option></select></label><span class="modenote">偶数／奇数を選ぶと、その作品の最初のページが指定のページ番号になるよう空白ページを0〜1枚自動で入れます（「前に空白ページ」の枚数指定は無効）</span></div>'
+      +'<div class="row"><label>.txtファイルを読み込む：<input type="file" class="w-file" accept=".txt,text/plain"></label></div>'
+      +'<textarea class="w-src" aria-label="小説テキスト"></textarea>';
+    d.querySelector(".w-ttl").value=t||""; d.querySelector(".w-aut").value=a||""; d.querySelector(".w-src").value=text||"";
+    worksEl.appendChild(d); refreshWorks();
+    return d;
+  }
+
+  // 1作品ぶんのページ列（作品は必ず新しいページから始まる）
+  function workPages(w,m,two,pat){
+    var t=w.t.trim(), a=w.a.trim(), has=!!(t||a), pages=[];
+    var tp=(has && pat!=="4")?titlePage(t,a,pat):null;
+    var items=(has && pat==="4")?headItems(t,a,m):[];
+    items=items.concat(paras(w.text));
+    var cols=items.length?distribute(items,m):[];
+    // 各ページに所属作品のタイトル(wt)と種別(kind：title／body／toc)を持たせる（ヘッダー・目次用）。
+    // nohdr＝ヘッダーを出さないページ（パターン4の最初の本文ページ。題名が既に大きく表示されるため）
+    if(tp){ tp.kind="title"; tp.wt=t; pages.push(tp); }
+    var body=colPages(cols,two,"body",t);
+    if(body.length && pat==="4") body[0].nohdr=true;
+    return pages.concat(body);
+  }
+  // 配分済みの列（distribute() の結果）をページ列にする（一段組は1列＝1ページ、二段組は2列＝1ページ）
+  function colPages(cols,two,kind,wt){
+    var pages=[];
+    if(two){
+      cols=cols.slice();
+      if(cols.length%2) cols.push([]);
+      for(var i=0;i<cols.length;i+=2){
+        pages.push({cls:"bp",kind:kind,wt:wt,inner:'<div class="col">'+cols[i].join("")+'</div><div class="sep"></div><div class="col">'+cols[i+1].join("")+'</div>'});
+      }
+    }else{
+      cols.forEach(function(c){ pages.push({cls:"bp",kind:kind,wt:wt,inner:'<div class="col">'+c.join("")+'</div>'}); });
+    }
+    return pages;
+  }
+  // 目次ページ：「目次」見出し＋各作品の項目（タイトル［空欄は「（無題）」］・作者名・開始ページ番号）を本文と同じ形式で流し込む。
+  // ents＝{t,a,at}（at＝目次なしの通しページ位置0始まり）、ins＝目次の挿入位置、k＝目次ページ数（開始ページ番号の補正に使う）
+  function tocPages(ents,ins,k,m,two){
+    var items=[{sp:false,nin:true,inner:"",raw:'<p class="hd-t">目次</p>',cost:m.cpl},{sp:true,nin:false,inner:"<br>"}];
+    ents.forEach(function(e){
+      var no=e.at+1+(e.at>=ins?k:0);
+      items.push({sp:false,nin:true,inner:esc(e.t||"（無題）")+(e.a?"　"+esc(e.a):"")+"　"+'<span class="tcy">'+no+'</span>'});
+    });
+    return colPages(distribute(items,m),two,"toc","");
+  }
+  // 全作品のページ列（目次ONなら目次ページを挿入）。目次ページ数が開始ページ番号に影響するため、ページ数が安定するまで反復する
+  function blankPages(n){ var o=[]; for(var i=0;i<n;i++) o.push({cls:"blank",kind:"blank",wt:"",inner:""}); return o; }
+  function blkCount(sel){ var v=parseInt(sel.value,10); return isNaN(v)?0:Math.min(4,Math.max(0,v)); }
+  function bookPages(ws,m,two,pat){
+    var items=[];
+    ws.forEach(function(w){
+      var ps=workPages(w,m,two,pat);
+      if(ps.length) items.push({w:w,ps:ps}); // 空の作品は目次にも載せない
+    });
+    if(!items.length) return [];
+    var tocOn=tocSel.value==="on", bt=blkCount(blkTocSel), tb=blankPages(bt);
+    var ins=items[0].ps[0].kind==="title"?1:0;
+    // 目次ページ数 k を仮置きして全体を組む。2作品目以降の開始位置は必ず ins 以上なので、
+    // 目次・目次前空白の挿入後の物理 index ＝ flat index ＋ (bt+k)。パリティ調整はこの最終位置で判定する
+    function layout(k){
+      var flat=[], ents=[], sh=tocOn?bt+k:0;
+      items.forEach(function(it){
+        var w=it.w;
+        if(ents.length){
+          var n;
+          if(w.par==="even"||w.par==="odd"){ // 自動調整：最初のページの物理番号(=index+1)を指定パリティに合わせる（手動枚数は無視）
+            n=((flat.length+sh+1)%2===(w.par==="even"?0:1))?0:1;
+          }else n=w.blk||0;
+          flat=flat.concat(blankPages(n)); // 開始前（タイトルページの前）に空白ページ。at は空白ページの後の実開始位置
+        }
+        ents.push({t:w.t.trim(), a:w.a.trim(), at:flat.length});
+        flat=flat.concat(it.ps);
+      });
+      return {flat:flat, ents:ents};
+    }
+    if(!tocOn) return layout(0).flat;
+    var k=0, L, tp=[], it, converged=false;
+    // 第1段階：k仮置き→パリティ込みで組む→目次を再計算→k更新、を k が一致するまで反復。
+    // 空白の増減で目次ページ数が増減し得る（単調でない）ため上限8回
+    for(it=0; it<8; it++){
+      L=layout(k);
+      tp=tocPages(L.ents,ins,k+bt,m,two); // 目次前の空白ページ分も開始ページ番号に加算
+      if(tp.length===k){ converged=true; break; }
+      k=tp.length;
+    }
+    // 第2段階（振動して収束しない場合）：k を増加のみに制限して確実に止める。
+    // 目次が k より短い分は空の目次ページで埋める（パリティと番号は k で確定した配置のまま保たれる）
+    if(!converged){
+      for(it=0; it<30; it++){
+        L=layout(k);
+        tp=tocPages(L.ents,ins,k+bt,m,two);
+        if(tp.length<=k) break;
+        k=tp.length;
+      }
+    }
+    while(tp.length<k) tp.push(colPages([[]],two,"toc","")[0]);
+    return L.flat.slice(0,ins).concat(tb,tp,L.flat.slice(ins));
+  }
+
+  // ---- 奥付 ----
+  // 入力値の読み取り：固定項目（値があるものだけ）＋追加項目（項目名・値の両方があるものだけ）を表示順の配列で返す。
+  // 返り値 null＝奥付なし（「無し」選択、または全項目が空）。items は {k:項目名, v:値, multi:true(自由記入欄)}
+  var coloSel=$("colo"), coloForm=$("coloForm"), coExtra=$("coExtra");
+  var KANJI_NUM="〇一二三四五六七八九";
+  function kanjiNum(n){ return String(n).split("").map(function(d){ return KANJI_NUM.charAt(+d); }).join(""); }
+  function kanjiTens(n){ // 1〜31 → 十・二十・三十一 形式
+    var t=Math.floor(n/10), o=n%10;
+    return (t?(t>1?KANJI_NUM.charAt(t):"")+"十":"")+(o?KANJI_NUM.charAt(o):"");
+  }
+  function coloDate(v){
+    var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||""); if(!m) return "";
+    return kanjiNum(m[1])+"年"+kanjiTens(+m[2])+"月"+kanjiTens(+m[3])+"日";
+  }
+  function readColophon(){
+    if(coloSel.value!=="on") return null;
+    var items=[];
+    function add(k,v,multi){ v=(v||"").trim(); if(v) items.push({k:k,v:v,multi:!!multi}); }
+    add("書名",$("coTitle").value); add("著者名",$("coAuthor").value); add("発行日",coloDate($("coDate").value));
+    add("発行者",$("coPub").value); add("連絡先",$("coContact").value); add("印刷所",$("coPrinter").value);
+    add("",$("coNote").value,true);
+    Array.prototype.forEach.call(coExtra.querySelectorAll(".coexrow"), function(r){
+      var k=r.querySelector(".ce-k").value.trim(), v=r.querySelector(".ce-v").value.trim();
+      if(k && v) items.push({k:k,v:v,multi:false}); // どちらか空の行は出さない
+    });
+    return items.length?items:null;
+  }
+  function colophonPage(items){
+    var h=items.map(function(it){
+      if(it.multi) return it.v.split(/\r?\n/).filter(function(s){ return s.trim(); }).map(function(s){ return '<p>'+esc(s)+'</p>'; }).join("");
+      return '<p><span class="ck">'+esc(it.k)+'</span>　'+esc(it.v)+'</p>';
+    }).join("");
+    return {cls:"colo",kind:"colophon",wt:"",inner:'<div class="cbox">'+h+'</div>'};
+  }
+  // 書名・著者名の初期値：ユーザーが奥付側で編集するまで1作品目に追随（編集後は奥付側を優先）
+  var coDirty={t:false,a:false};
+  function syncColoDefaults(){
+    var w=readWorks()[0]||{t:"",a:""};
+    if(!coDirty.t) $("coTitle").value=w.t.trim();
+    if(!coDirty.a) $("coAuthor").value=w.a.trim();
+  }
+  function addColoRow(){
+    var d=document.createElement("div"); d.className="coexrow";
+    d.innerHTML='<input type="text" class="ce-k" maxlength="50" placeholder="項目名" aria-label="項目名"><input type="text" class="ce-v" maxlength="200" placeholder="値" aria-label="値"><button type="button" class="ce-del">削除</button>';
+    coExtra.appendChild(d); return d;
+  }
+  (function(){
+    var d=new Date(), p=function(n){ return (n<10?"0":"")+n; };
+    $("coDate").value=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+  })();
+
+  // 実DOMで本文が段からはみ出していないか確認（縦書きなので末尾の行は左側、または下側にはみ出す）
+  function overflowing(){
+    var cols=pagesEl.querySelectorAll(".page.bp .col");
+    for(var i=0;i<cols.length;i++){
+      var c=cols[i], r=c.getBoundingClientRect(), k=c.lastElementChild;
+      if(!r.width) continue;
+      // スクロール寸法（clip でも scrollWidth/Height は内容の実寸を返す）
+      if(c.scrollWidth>c.clientWidth+1 || c.scrollHeight>c.clientHeight+1) return true;
+      if(!k) continue;
+      var kr=k.getBoundingClientRect();
+      if(kr.left<r.left-1.5 || kr.bottom>r.bottom+1.5) return true;
+    }
+    return false;
+  }
+  // 再配分では解決できないもの（タイトルページ等）や、上限まで試しても残ったはみ出しをページ単位の実寸で検出
+  function anyPageOverflow(){
+    var ps=pagesEl.querySelectorAll(".page");
+    for(var i=0;i<ps.length;i++){
+      var p=ps[i];
+      if(p.scrollWidth>p.clientWidth+1 || p.scrollHeight>p.clientHeight+1) return true;
+    }
+    return false;
+  }
+  function render(){
+    var two=isTwo(), pat=patVal(), pages, m, n, pgon=pgnumSel.value==="on", pgpos=pgposSel.value;
+    document.body.classList.toggle("pgon", pgon);
+    pgposSel.disabled=!pgon;
+    blkTocSel.disabled=tocSel.value!=="on"; // 目次が無いときは無効
+    syncMargins();
+    pagesEl.classList.remove("noclip");
+    // 見積り→配置→実測で検証。はみ出していれば列数の見積りを1列ずつ減らして配り直す（本文を切り捨てず次ページ／次段へ回す）
+    for(var pen=0; pen<=12; pen++){
+      m=metrics(pen); pages=[];
+      pages=bookPages(readWorks(),m,two,pat); // 目次・各ページの所属作品もこの回の配分で再計算
+      var hasBook=pages.length>0;
+      if(!pages.length){ // 全作品が空：従来どおり白紙1ページ
+        pages.push({cls:"bp",kind:"body",wt:"",inner:two?'<div class="col"></div><div class="sep"></div><div class="col"></div>':'<div class="col"></div>'});
+      }
+      // 奥付は bookPages（目次反復）の外で最後尾に付ける。開始ページ番号・目次には影響しない。本文が1ページも無いときは付けない
+      var co=hasBook?readColophon():null;
+      if(co) pages.push(colophonPage(co));
+      n=pages.length;
+      pagesEl.innerHTML=pages.map(function(p,i){
+        // ヘッダー：本文ページのみ（タイトル・目次・パターン4冒頭ページ・題名なしは除く）。「左ページのみ」は isLeftPage(i)（見開き左側＝右ページ開始なら偶数ページ、左ページ開始なら奇数ページ）
+        var hv=hdr.value, h="";
+        if(hv!=="off" && p.kind==="body" && !p.nohdr && p.wt && (hv==="all" || isLeftPage(i))) h='<span class="hdr">'+esc(p.wt)+'</span>';
+        return '<div class="page '+p.cls+(gutLeft(i)?' gutl':' gutr')+'">'+p.inner+h+(pgon&&p.kind!=="blank"&&p.kind!=="colophon"?'<span class="pno'+(pgpos==="o"?' pn-o':'')+'">'+(i+1)+'</span>':'')+'</div>';
+      }).join("");
+      if(!overflowing()) break;
+    }
+    // 最終安全弁：なお収まらない内容があれば、クリップせず可視のままにして内容消失を防ぐ
+    if(overflowing() || anyPageOverflow()) pagesEl.classList.add("noclip");
+    if(two) $("modeNote").textContent="簡易二段組：文字数見積もりで配分しています（1段 約"+m.cpl+"字×"+m.lines+"行＝約"+m.cap+"字／全"+n+"ページ）";
+    $("pageinfo").textContent=(two?"ページ単位（上段→下段→次ページ）":"ページ単位（1ページ 約"+m.cpl+"字×"+m.lines+"行＝約"+m.cap+"字の見積もり）")
+      +"で表示しています。全"+n+"ページ。ページ送りはスワイプ・端クリック・下のスライダーでできます。";
+    curPg=0;
+    applyPage();
+  }
+
+  // ページ送り（スクロール非依存）：現在ページを curPg で管理し、表示中以外は .pg-off（display:none）で隠す
+  var curPg=0;
+  function curPageIndex(){ return curPg; }
+  function applyPage(){
+    var ps=pagesEl.children, i;
+    for(i=0;i<ps.length;i++) ps[i].classList.toggle("pg-off", i!==curPg);
+    updateNav();
+  }
+  function updateNav(){
+    var n=pagesEl.children.length, i=curPg;
+    $("nzPrev").disabled=(n<2 || i<=0);
+    $("nzNext").disabled=(n<2 || i>=n-1);
+    var sl=$("pgSlider"), nu=$("pgNum"), m=Math.max(n,1);
+    sl.max=m; nu.max=m;
+    sl.disabled=nu.disabled=(n<=1);
+    sl.value=i+1;
+    if(document.activeElement!==nu) nu.value=i+1;
+    $("pgTotal").textContent="/ "+m;
+  }
+  function goToPage(index){
+    var n=pagesEl.children.length;
+    curPg=Math.min(Math.max(index,0),Math.max(n-1,0));
+    applyPage();
+  }
+  function goPage(delta){ goToPage(curPg+delta); }
+  $("nzNext").addEventListener("click", function(){ goPage(1); });
+  $("nzPrev").addEventListener("click", function(){ goPage(-1); });
+  // スライダーは direction:rtl＝右端が1ページ目、左へ動かすほど value 増＝後ページ（ドラッグ中は即時追従）
+  $("pgSlider").addEventListener("input", function(){ goToPage((parseInt(this.value,10)||1)-1); });
+  $("pgNum").addEventListener("change", function(){
+    var n=pagesEl.children.length, v=parseInt(this.value,10);
+    if(isNaN(v)){ this.value=curPageIndex()+1; return; }
+    v=Math.min(Math.max(v,1),Math.max(n,1));
+    this.value=v;
+    goToPage(v-1);
+  });
+  // スワイプ（自前のタッチ処理）：指が左へ＝次ページ、右へ＝前ページ。横優位の移動だけ preventDefault してブラウザのジェスチャ横取りを防ぐ（縦スクロールは妨げない）
+  var tsX=0, tsY=0, tsOn=false;
+  $("frame").addEventListener("touchstart", function(e){
+    if(e.touches.length!==1){ tsOn=false; return; }
+    tsX=e.touches[0].clientX; tsY=e.touches[0].clientY; tsOn=true;
+  }, {passive:true});
+  // 横優位の移動ではブラウザ側の横スワイプ・ジェスチャ（履歴移動等）を止める。縦優位は止めない
+  $("frame").addEventListener("touchmove", function(e){
+    if(!tsOn || e.touches.length!==1) return;
+    var dx=e.touches[0].clientX-tsX, dy=e.touches[0].clientY-tsY;
+    if(Math.abs(dx)>=10 && Math.abs(dx)>Math.abs(dy) && e.cancelable) e.preventDefault();
+  }, {passive:false});
+  $("frame").addEventListener("touchend", function(e){
+    if(!tsOn) return;
+    tsOn=false;
+    var t=e.changedTouches[0], dx=t.clientX-tsX, dy=t.clientY-tsY;
+    if(Math.abs(dx)>=40 && Math.abs(dx)>Math.abs(dy)) goPage(dx<0?1:-1);
+  }, {passive:true});
+  $("frame").addEventListener("touchcancel", function(){ tsOn=false; }, {passive:true});
+
+  function applySize(){
+    var p = sizeSel.value.split(","), w=+p[0], h=+p[1];
+    var root=document.documentElement.style;
+    root.setProperty("--pw", w); root.setProperty("--ph", h);
+    $("sizeLabel").textContent = "（"+sizeSel.options[sizeSel.selectedIndex].text+"）";
+    $("page-style").textContent = "@page{size:"+w+"mm "+h+"mm;}";
+    render();
+  }
+
+  function applyFont(v){
+    v = Math.min(16, Math.max(2.5, parseFloat(v)||9));
+    fsr.value = v; fsn.value = v;
+    document.documentElement.style.setProperty("--fsmm", (v*0.3528).toFixed(4));
+    curFsMm=v*0.3528;
+    render();
+  }
+  function applyRuby(v){
+    v = Math.min(80, Math.max(30, parseFloat(v)||50));
+    rtr.value = v; rtn.value = v;
+    document.documentElement.style.setProperty("--rt", v+"%");
+    render();
+  }
+
+  addWork("","",SAMPLE);
+  worksEl.addEventListener("input", function(){ refreshWorks(); syncColoDefaults(); render(); });
+  worksEl.addEventListener("change", function(){ syncColoDefaults(); }); // .txt読み込み等
+  syncColoDefaults();
+  coloSel.addEventListener("change", function(){ coloForm.hidden=coloSel.value!=="on"; render(); });
+  $("coTitle").addEventListener("input", function(){ coDirty.t=true; });
+  $("coAuthor").addEventListener("input", function(){ coDirty.a=true; });
+  coloForm.addEventListener("input", render);
+  $("coAdd").addEventListener("click", function(){ var r=addColoRow(); r.querySelector(".ce-k").focus(); render(); });
+  coExtra.addEventListener("click", function(e){
+    var b=e.target.closest&&e.target.closest(".ce-del"); if(!b) return;
+    coExtra.removeChild(b.closest(".coexrow")); render();
+  });
+  $("addWork").addEventListener("click", function(){
+    var d=addWork("","",""); render();
+    d.querySelector(".w-ttl").focus();
+  });
+  worksEl.addEventListener("click", function(e){
+    var b=e.target.closest&&e.target.closest(".wdel"); if(!b||b.disabled) return;
+    if(worksEl.querySelectorAll(".work").length<=1) return; // 最低1つは残す
+    var el=b.closest(".work");
+    if(el.querySelector(".w-src").value.trim() && !window.confirm("この作品を削除しますか？（入力済みの本文も消えます）")) return;
+    worksEl.removeChild(el); refreshWorks(); render();
+  });
+  tpat.addEventListener("change", render);
+  [pgnumSel,pgposSel,hdr,tocSel,blkTocSel].forEach(function(s){ s.addEventListener("change", render); });
+  sizeSel.addEventListener("change", function(){applySize(); syncMarginUI();});
+  Array.prototype.forEach.call(document.getElementsByName("mode"), function(r){
+    r.addEventListener("change", function(){
+      if(!r.checked) return;
+      document.body.classList.toggle("two", r.value==="2");
+      $("modeNote").hidden = r.value!=="2";
+      render(); syncMarginUI();
+    });
+  });
+  fsr.addEventListener("input", function(){applyFont(fsr.value)});
+  fsn.addEventListener("change", function(){applyFont(fsn.value)});
+  rtr.addEventListener("input", function(){applyRuby(rtr.value)});
+  rtn.addEventListener("change", function(){applyRuby(rtn.value)});
+  // 余白UIの表示を実効値（effMargins後）に合わせる。内部値(MARGIN_*)は変えない（判型を戻せば元の設定に復帰）
+  function syncMarginUI(){
+    var p=sizeSel.value.split(","), e=effMargins(+p[0],+p[1]);
+    var top=Math.round(e.top*10)/10, bot=Math.round(e.bot*10)/10, lr=Math.round(e.lr*10)/10;
+    $("mtopn").value=top; $("mtopr").value=top; $("mbotn").value=bot; $("mbotr").value=bot; $("mlrn").value=lr; $("mlrr").value=lr;
+  }
+  function applyGutter(v){
+    v=parseFloat(v); if(isNaN(v)) v=5; v=Math.min(20,Math.max(0,v));
+    $("gutn").value=v; $("gutr").value=v; GUTTER=v;
+    document.documentElement.style.setProperty("--gutter", v);
+    render(); syncMarginUI();
+  }
+  function applyMargin(kind,v){
+    v=parseFloat(v); if(isNaN(v)) v=12; v=Math.min(30,Math.max(0,Math.round(v)));
+    if(kind==="top"){ MARGIN_TOP=v; } else if(kind==="bot"){ MARGIN_BOT=v; } else { MARGIN_LR=v; }
+    render(); syncMarginUI();
+  }
+  function applyGap(v){
+    v=parseFloat(v); if(isNaN(v)) v=10; v=Math.min(30,Math.max(0,v));
+    $("gapn").value=v; $("gapr").value=v; GAP=v;
+    document.documentElement.style.setProperty("--gap", v);
+    render(); syncMarginUI();
+  }
+  $("gutside").addEventListener("change", function(){ GUTSTART=this.value==="l"?"l":"r"; render(); syncMarginUI(); });
+  [["gut",applyGutter],["gap",applyGap]].forEach(function(p){
+    $(p[0]+"r").addEventListener("input", function(){p[1](this.value)});
+    $(p[0]+"n").addEventListener("change", function(){p[1](this.value)});
+  });
+  [["mtop","top"],["mbot","bot"],["mlr","lr"]].forEach(function(p){
+    $(p[0]+"r").addEventListener("input", function(){applyMargin(p[1],this.value)});
+    $(p[0]+"n").addEventListener("change", function(){applyMargin(p[1],this.value)});
+  });
+
+  worksEl.addEventListener("change", function(e){
+    if(!e.target.classList.contains("w-file")) return;
+    var f=e.target.files[0]; if(!f) return;
+    var target=e.target.closest(".work").querySelector(".w-src");
+    var r=new FileReader();
+    r.onload=function(){
+      var buf=r.result, txt;
+      try{ txt=new TextDecoder("utf-8",{fatal:true}).decode(buf); }
+      catch(_){
+        try{ txt=new TextDecoder("shift_jis").decode(buf); }
+        catch(__){ txt=new TextDecoder("utf-8").decode(buf); }
+      }
+      target.value=txt.replace(/^﻿/,""); syncColoDefaults(); render();
+    };
+    r.readAsArrayBuffer(f);
+  });
+
+  // ---- .docx出力（ブラウザ内。docx.js 8.x UMD） ----
+  // inner（変換済みHTML）→ TextRun列。ルビは「親文字（よみ）」の括弧書き、傍点は圏点。
+  function decodeEnt(s){
+    return s.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&amp;/g,"&");
+  }
+  function runsOf(inner,D){
+    var runs=[], toks=inner.match(/<[^>]+>|[^<]+/g)||[], bou=false, inRt=false, rt="";
+    function push(txt,b){
+      if(!txt) return;
+      var o={text:decodeEnt(txt)};
+      if(b && D.EmphasisMarkType) o.emphasisMark={type:D.EmphasisMarkType.DOT};
+      runs.push(new D.TextRun(o));
+    }
+    toks.forEach(function(t){
+      if(t.charAt(0)==="<"){
+        if(/^<em[ >]/.test(t)) bou=true;
+        else if(t==="</em>") bou=false;
+        else if(t==="<rt>"){ inRt=true; rt=""; }
+        else if(t==="</rt>"){ inRt=false; push("（"+rt+"）",false); }
+      }else if(inRt) rt+=t;
+      else push(t,bou);
+    });
+    return runs;
+  }
+  function buildDocx(D){
+    var pt=parseFloat(fsn.value)||9, sz=sizeSel.value.split(","), pat=patVal();
+    var tw=function(mm){ return Math.round(mm/25.4*1440); };
+    var children=[], first=true;
+    readWorks().forEach(function(w){
+      var t=w.t.trim(), a=w.a.trim(), items=paras(w.text);
+      if(!t && !a && !items.length) return;
+      var brk=!first; first=false;
+      function P(opts){ if(brk){ opts.pageBreakBefore=true; brk=false; } return new D.Paragraph(opts); }
+      if(t) children.push(P({children:[new D.TextRun({text:t,bold:true,size:Math.round(pt*2*1.6)})],spacing:{after:200}}));
+      if(a) children.push(P({children:[new D.TextRun({text:a,size:Math.round(pt*2)})],spacing:{after:200}}));
+      if(t||a) children.push(P({children:[]}));
+      items.forEach(function(it){
+        if(it.sp) children.push(P({children:[]}));
+        else children.push(P({children:runsOf(it.inner,D), indent: it.nin?undefined:{firstLine:Math.round(pt*20)}}));
+      });
+    });
+    // 奥付（簡易形：新しいページにテキスト並び）。本文があり、奥付が有効で有効項目があるときのみ
+    var co=children.length?readColophon():null;
+    if(co){
+      var cb=true;
+      function CP(text,o){
+        o=o||{}; if(cb){ o.pageBreakBefore=true; cb=false; }
+        o.children=[new D.TextRun({text:text,size:Math.round(pt*2*0.9)})]; o.spacing={after:120};
+        return new D.Paragraph(o);
+      }
+      co.forEach(function(it){
+        if(it.multi) it.v.split(/\r?\n/).forEach(function(s){ if(s.trim()) children.push(CP(s.trim())); });
+        else children.push(CP(it.k+"　"+it.v));
+      });
+    }
+    if(!children.length) children.push(new D.Paragraph({children:[]}));
+    var em=effMargins(+sz[0],+sz[1]);
+    var page={size:{width:tw(+sz[0]),height:tw(+sz[1])},margin:{top:tw(em.top),bottom:tw(em.bot),left:tw(GUTSTART==="r"?em.lr+GUTTER:em.lr),right:tw(GUTSTART==="r"?em.lr:em.lr+GUTTER)}}; // Wordのセクション余白はページごとに変えられないため、1ページ目（開始側）のノド側にだけノドを寄せる
+    if(D.TextDirection) page.textDirection=D.TextDirection.TOP_TO_BOTTOM_RIGHT_TO_LEFT;
+    return new D.Document({
+      creator:"縦書きPDFメーカー",
+      styles:{default:{document:{run:{font:"游明朝",size:Math.round(pt*2)}}}},
+      sections:[{properties:{page:page},children:children}]
+    });
+  }
+  // ---- 広告モーダル（印刷／docxボタンのみ。閉じる手段は×と続行ボタンのみ） ----
+  var adModal=$("adModal"), adPending=null;
+  function showAdModal(callback){
+    if(adPending) return; // 表示中の二重表示・二重実行を防ぐ
+    adPending=callback||function(){};
+    adModal.classList.add("open"); adModal.setAttribute("aria-hidden","false");
+    document.body.classList.add("admodal-open");
+    $("adModalGo").focus();
+  }
+  function closeAdModal(){
+    if(!adPending) return;
+    var cb=adPending; adPending=null;
+    adModal.classList.remove("open"); adModal.setAttribute("aria-hidden","true");
+    document.body.classList.remove("admodal-open");
+    cb();
+  }
+  $("adModalX").addEventListener("click", closeAdModal);
+  $("adModalGo").addEventListener("click", closeAdModal);
+  document.addEventListener("keydown", function(e){
+    if(!adPending) return;
+    if(e.key==="Escape"){ e.preventDefault(); e.stopPropagation(); return; }
+    if(e.key==="Tab"){ // フォーカスをモーダル内に留める
+      var f=[$("adModalX"),$("adModalGo")], i=f.indexOf(document.activeElement);
+      e.preventDefault();
+      f[e.shiftKey ? (i<=0?f.length-1:i-1) : (i+1)%f.length].focus();
+    }
+  }, true);
+
+  function runDocx(){
+    var D=window.docx;
+    if(!D || !D.Document || !D.Packer){
+      window.alert("Word出力に必要な部品を読み込めませんでした。インターネット接続を確認して、ページを再読み込みしてください。");
+      return;
+    }
+    try{
+      D.Packer.toBlob(buildDocx(D)).then(function(blob){
+        var u=URL.createObjectURL(blob), a=document.createElement("a");
+        a.href=u; a.download="tategaki.docx"; document.body.appendChild(a); a.click();
+        setTimeout(function(){ document.body.removeChild(a); URL.revokeObjectURL(u); },1000);
+      }).catch(function(err){ window.alert(".docxの生成に失敗しました："+err); });
+    }catch(err){ window.alert(".docxの生成に失敗しました："+err); }
+  }
+  $("docx").addEventListener("click", function(){ showAdModal(runDocx); });
+
+  $("print").addEventListener("click", function(){ showAdModal(function(){ applySize(); window.print(); }); });
+
+  applySize(); applyFont(9); applyRuby(50);
+})();
+</script>
+</body>
+</html>
