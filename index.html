@@ -868,7 +868,7 @@ body.admodal-open{overflow:hidden}
     this.value=v;
     goToPage(v-1);
   });
-  // スワイプ（自前のタッチ処理）：指が左へ＝次ページ、右へ＝前ページ。横優位の移動だけ preventDefault してブラウザのジェスチャ横取りを防ぐ（縦スクロールは妨げない）
+  // スワイプ（自前のタッチ処理）：指が左へ＝前ページ、右へ＝次ページ。横優位の移動だけ preventDefault してブラウザのジェスチャ横取りを防ぐ（縦スクロールは妨げない）
   var tsX=0, tsY=0, tsOn=false;
   $("frame").addEventListener("touchstart", function(e){
     if(e.touches.length!==1){ tsOn=false; return; }
@@ -884,7 +884,7 @@ body.admodal-open{overflow:hidden}
     if(!tsOn) return;
     tsOn=false;
     var t=e.changedTouches[0], dx=t.clientX-tsX, dy=t.clientY-tsY;
-    if(Math.abs(dx)>=40 && Math.abs(dx)>Math.abs(dy)) goPage(dx<0?1:-1);
+    if(Math.abs(dx)>=40 && Math.abs(dx)>Math.abs(dy)) goPage(dx<0?-1:1);
   }, {passive:true});
   $("frame").addEventListener("touchcancel", function(){ tsOn=false; }, {passive:true});
 
