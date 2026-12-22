@@ -165,7 +165,7 @@ body.two .page.bp{grid-template-rows:minmax(0,1fr) auto minmax(0,1fr)}
   textarea{height:220px}
   header h1{font-size:1.05rem}
 }
-/* 広告モーダル（インタースティシャル型・ダミー）。閉じる手段は×と下部の続行ボタンのみ */
+/* 広告モーダル（インタースティシャル型・i-mobile実タグ）。閉じる手段は×と下部の続行ボタンのみ */
 .admodal{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:12px}
 .admodal.open{display:flex}
 body.admodal-open{overflow:hidden}
@@ -176,6 +176,10 @@ body.admodal-open{overflow:hidden}
 .admodal-x:hover{background:#eee}
 .admodal-body{padding:14px;overflow:auto;flex:1 1 auto;min-height:0}
 .admodal-slot{border:1px dashed #aaa;background:#fafafa;color:#888;text-align:center;display:flex;align-items:center;justify-content:center;width:100%;max-width:300px;aspect-ratio:300/250;margin:0 auto;font-size:.85rem}
+/* i-mobile実タグのPC/SP出し分け（規約上PC用・SP用タグの混用不可のため、画面幅で片方だけ表示する） */
+.ad-pc,.ad-sp{display:none}
+@media (min-width:768px){.ad-pc{display:flex;justify-content:center}}
+@media (max-width:767px){.ad-sp{display:flex;justify-content:center}}
 .admodal-foot{flex:none;padding:10px 14px;border-top:1px solid #e3e3e3;background:#fff;text-align:center}
 .admodal-foot button{width:100%;max-width:300px;padding:10px 12px;font-size:1rem}
 @media print{
@@ -232,8 +236,6 @@ body.admodal-open{overflow:hidden}
   <h1>縦書きPDFメーカー</h1>
   <p>小説テキストを縦書きでプレビューし、印刷→PDF保存できます（すべてブラウザ内で処理され、送信されません）</p>
 </header>
-
-<div class="ad">広告</div>
 
 <main>
   <section class="edit">
@@ -394,8 +396,6 @@ body.admodal-open{overflow:hidden}
   </section>
 </main>
 
-<div class="ad">広告</div>
-
 <footer class="sitefoot">
   <p>原稿の推敲には、下読みAIもどうぞ。<a href="https://ainovelchecker.com" target="_blank" rel="noopener">AI小説・詩・短歌・俳句・川柳の下読みはこちら（ainovelchecker.com）</a></p>
 </footer>
@@ -407,7 +407,13 @@ body.admodal-open{overflow:hidden}
       <button type="button" class="admodal-x" id="adModalX" aria-label="閉じる">×</button>
     </div>
     <div class="admodal-body">
-      <div class="admodal-slot">広告（300×250 ダミー）</div>
+      <div class="admodal-slot"><div class="ad-pc"><div id="im-181642c484b54c77b3f54b222bd315fb">
+  <script async src="https://imp-adedge.i-mobile.co.jp/script/v1/spot.js?20220104"></script>
+  <script>(window.adsbyimobile=window.adsbyimobile||[]).push({pid:85497,mid:600081,asid:1958876,type:"banner",display:"inline",elementid:"im-181642c484b54c77b3f54b222bd315fb"})</script>
+</div></div><div class="ad-sp"><div id="im-5295420f346d4c61986030d2bf63763e">
+  <script async src="https://imp-adedge.i-mobile.co.jp/script/v1/spot.js?20220104"></script>
+  <script>(window.adsbyimobile=window.adsbyimobile||[]).push({pid:85497,mid:600082,asid:1958877,type:"banner",display:"inline",elementid:"im-5295420f346d4c61986030d2bf63763e"})</script>
+</div></div></div>
     </div>
     <div class="admodal-foot">
       <button type="button" class="primary" id="adModalGo">閉じて進む</button>
